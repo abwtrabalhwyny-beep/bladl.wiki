@@ -1,0 +1,70 @@
+from flask import Flask, render_template, request, redirect, url_for, flash
+import sqlite3
+
+app = Flask(__name__)
+app.secret_key = 'super_secret_key'
+
+# إنشاء قاعدة البيانات والجداول عند تشغيل الموقع لأول مرة
+def init_db():
+    conn = sqlite3.connect('certificates.db')
+    cursor = conn.cursor()
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS certificates (
+            cert_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            identity_id TEXT NOT NULL,
+            issue_date TEXT NOT NULL,
+            expiry_date TEXT NOT NULL,
+            profession TEXT NOT NULL
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+# صفحة لوحة التحكم لإدخال بيانات الشهادة
+@app.route('/', methods=['GET', 'POST'])
+def index():
+    if request.method == 'POST':
+        cert_id = request.form['cert_id']
+        name = request.form['name']
+        identity_id = request.form['identity_id']
+        issue_date = request.form['issue_date']
+        expiry_date = request.form['expiry_date']
+        profession = request.form['profession']
+        
+        try:
+            conn = sqlite3.connect('certificates.db')
+            cursor = conn.cursor()
+            cursor.execute('''
+                INSERT INTO certificates (cert_id, name, identity_id, issue_date, expiry_date, profession)
+                VALUES (?, ?, ?, ?, ?, ?)
+            ''', (cert_id, name, identity_id, issue_date, expiry_date, profession))
+            conn.commit()
+            conn.close()
+            
+            # توليد رابط التحقق بعد الحفظ بنجاح
+            verification_url = url_for('verify', cert_id=cert_id, _external=True)
+            flash(f'تم حفظ الشهادة بنجاح! رابط التحقق الخاص بها هو: {verification_url}', 'success')
+            return redirect(url_for('index'))
+        except sqlite3.IntegrityError:
+            flash('خطأ: رقم هذه الشهادة مسجل مسبقاً في النظام!', 'danger')
+            
+    return render_template('index.html')
+
+# صفحة التحقق (التشيك) عبر الرابط المولد
+@app.route('/verify/<cert_id>')
+def verify(cert_id):
+    conn = sqlite3.connect('certificates.db')
+    cursor = conn.cursor()
+    cursor.execute('SELECT * FROM certificates WHERE cert_id = ?', (cert_id,))
+    cert = cursor.fetchone()
+    conn.close()
+    
+    if cert:
+        return render_template('verify.html', cert=cert, found=True)
+    else:
+        return render_template('verify.html', found=False)
+
+if __name__ == '__main__':
+    init_db()
+    app.run(debug=True)
